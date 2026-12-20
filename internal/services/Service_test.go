@@ -43,6 +43,14 @@ func (r *fakeRepository) UpdateProfile(one *models.User) (*models.User, error) {
 	return one, nil
 }
 
+func (r *fakeRepository) ReadDependents(string) ([]models.User, error) { return nil, nil }
+
+func (r *fakeRepository) SetGuardian(string, *string, *time.Time) error { return nil }
+
+func (r *fakeRepository) SetBirthDate(string, time.Time) error { return nil }
+
+func (r *fakeRepository) DeleteUnapproved(time.Time, time.Time) (int64, error) { return 0, nil }
+
 func signupRequest(termsVersion string) *models.SignupRequest {
 	return &models.SignupRequest{
 		Name:         "Ana",
@@ -52,6 +60,7 @@ func signupRequest(termsVersion string) *models.SignupRequest {
 		City:         "Nova Friburgo",
 		State:        "RJ",
 		TermsVersion: termsVersion,
+		BirthDate:    "1990-05-10",
 	}
 }
 

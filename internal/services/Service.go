@@ -21,9 +21,10 @@ const maxTermsVersionLength = 32
 
 type Service struct {
 	Repo repositories.Repository
+	Now  func() time.Time
 }
 
-func (s *Service) CreateOne(req *models.SignupRequest) (*models.User, error) {
+func (s *Service) CreateOne(req *models.SignupRequest) (*models.UserResponse, error) {
 	termsVersion := strings.TrimSpace(req.TermsVersion)
 	if termsVersion == "" {
 		return nil, apperrors.BadRequest(apperrors.CodeTermsNotAccepted, nil)
@@ -51,50 +52,68 @@ func (s *Service) CreateOne(req *models.SignupRequest) (*models.User, error) {
 		return nil, err
 	}
 
+	birthDate, err := s.parseBirthDate(req.BirthDate)
+	if err != nil {
+		return nil, err
+	}
+
+	// Under GuardianAge the account waits for the approval of an adult who already has an account, and
+	// it is deleted if none comes within ApprovalDays.
+	var guardianID *string
+	var approvalDeadline *time.Time
+	if ageOn(birthDate, s.today()) < GuardianAge {
+		if strings.TrimSpace(req.GuardianEmail) == "" {
+			return nil, apperrors.BadRequest(apperrors.CodeGuardianRequired, nil)
+		}
+		guardian, err := s.eligibleGuardian(req.GuardianEmail, email)
+		if err != nil {
+			return nil, err
+		}
+		guardianID = &guardian.ID
+		deadline := s.now().AddDate(0, 0, ApprovalDays)
+		approvalDeadline = &deadline
+	}
+
 	hashedPassword, err := utils.HashPassword(req.Password)
 	if err != nil {
 		return nil, err
 	}
 
-	acceptedAt := time.Now()
+	acceptedAt := s.now()
 	one := &models.User{
-		Name:            name,
-		Email:           email,
-		Password:        hashedPassword,
-		CEP:             cep,
-		City:            city,
-		State:           state,
-		Role:            models.RoleUser,
-		TermsVersion:    &termsVersion,
-		TermsAcceptedAt: &acceptedAt,
+		Name:             name,
+		Email:            email,
+		Password:         hashedPassword,
+		CEP:              cep,
+		City:             city,
+		State:            state,
+		Role:             models.RoleUser,
+		TermsVersion:     &termsVersion,
+		TermsAcceptedAt:  &acceptedAt,
+		BirthDate:        &birthDate,
+		GuardianID:       guardianID,
+		ApprovalDeadline: approvalDeadline,
 	}
 
+	s.deleteUnapproved()
 	createdOne, err := s.Repo.CreateOne(one)
 	if err != nil {
 		return nil, mapUserWriteError(err)
 	}
 
-	return createdOne, nil
+	response := models.NewUserResponse(createdOne, s.guardianStatus(createdOne))
+	return &response, nil
 }
 
 func (s *Service) Login(one *models.LoginRequest) (string, error) {
-	dbUser, err := s.Repo.ReadOneByEmail(strings.ToLower(strings.TrimSpace(one.Email)))
+	dbUser, err := s.checkCredentials(one.Email, one.Password)
 	if err != nil {
-		return "", apperrors.Unauthorized(
-			apperrors.CodeInvalidCredentials,
-			err,
-		)
+		return "", err
 	}
 
-	if !utils.CheckPasswordHash(one.Password, dbUser.Password) {
-		return "", apperrors.Unauthorized(
-			apperrors.CodeInvalidCredentials,
-			nil,
-		)
-	}
-
-	if dbUser.SuspendedAt != nil {
-		return "", apperrors.Forbidden(apperrors.CodeAccountSuspended, nil)
+	s.releaseGuardian(dbUser)
+	if err := s.checkGuardian(dbUser); err != nil {
+		return "", err
 	}
 
 	// A hash made with another cost is replaced while the password is at hand; a failure keeps the old one.
@@ -121,7 +140,7 @@ func (s *Service) rehash(id, password string) error {
 	return s.Repo.UpdatePassword(id, hash)
 }
 
-// GetActiveOneByID returns the user, rejecting suspended accounts.
+// GetActiveOneByID returns the user, rejecting suspended accounts and accounts waiting for a guardian.
 func (s *Service) GetActiveOneByID(id string) (*models.User, error) {
 	one, err := s.Repo.ReadOneByID(id)
 	if errors.Is(err, gorm.ErrRecordNotFound) {
@@ -135,10 +154,38 @@ func (s *Service) GetActiveOneByID(id string) (*models.User, error) {
 		return nil, apperrors.Forbidden(apperrors.CodeAccountSuspended, nil)
 	}
 
+	s.releaseGuardian(one)
+	if err := s.checkGuardian(one); err != nil {
+		return nil, err
+	}
+
 	return one, nil
 }
 
-func (s *Service) UpdateProfile(id string, req *models.UpdateProfileRequest) (*models.User, error) {
+// Me returns the active user with the guardian it depends on, if any.
+func (s *Service) Me(id string) (*models.UserResponse, error) {
+	one, err := s.GetActiveOneByID(id)
+	if err != nil {
+		return nil, err
+	}
+	return s.response(one)
+}
+
+func (s *Service) response(one *models.User) (*models.UserResponse, error) {
+	response := models.NewUserResponse(one, s.guardianStatus(one))
+	if response.GuardianStatus == models.GuardianApproved {
+		guardian, err := s.Repo.ReadOneByID(*one.GuardianID)
+		if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, err
+		}
+		if guardian != nil {
+			response.Guardian = &models.GuardianSummary{Name: guardian.Name, Email: guardian.Email}
+		}
+	}
+	return &response, nil
+}
+
+func (s *Service) UpdateProfile(id string, req *models.UpdateProfileRequest) (*models.UserResponse, error) {
 	if _, err := s.GetActiveOneByID(id); err != nil {
 		return nil, err
 	}
@@ -160,7 +207,7 @@ func (s *Service) UpdateProfile(id string, req *models.UpdateProfileRequest) (*m
 		return nil, mapUserWriteError(err)
 	}
 
-	return updatedOne, nil
+	return s.response(updatedOne)
 }
 
 func mapUserWriteError(err error) error {

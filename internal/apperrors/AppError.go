@@ -28,6 +28,14 @@ const (
 	CodeInvalidCity        Code = "invalid_city"
 	CodeInvalidState       Code = "invalid_state"
 	CodeCEPStateMismatch   Code = "cep_state_mismatch"
+	CodeInvalidBirthDate   Code = "invalid_birth_date"
+	CodeGuardianRequired   Code = "guardian_required"
+	CodeGuardianPending    Code = "guardian_pending"
+	CodeInvalidGuardian    Code = "invalid_guardian"
+	CodeGuardianNotNeeded  Code = "guardian_not_needed"
+	CodeGuardianUnderage   Code = "guardian_underage"
+	CodeConsentRequired    Code = "consent_required"
+	CodeDependentNotFound  Code = "dependent_not_found"
 	CodeInternal           Code = "internal_error"
 )
 

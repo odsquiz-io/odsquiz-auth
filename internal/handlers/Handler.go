@@ -26,7 +26,7 @@ func (h *Handler) CreateOne(c fiber.Ctx) error {
 		return respondError(c, err)
 	}
 
-	return c.Status(fiber.StatusCreated).JSON(models.NewUserResponse(createdOne))
+	return c.Status(fiber.StatusCreated).JSON(createdOne)
 }
 
 func (h *Handler) Login(c fiber.Ctx) error {
@@ -58,12 +58,12 @@ func (h *Handler) Me(c fiber.Ctx) error {
 		))
 	}
 
-	one, err := h.Service.GetActiveOneByID(userID)
+	one, err := h.Service.Me(userID)
 	if err != nil {
 		return respondError(c, err)
 	}
 
-	return c.Status(fiber.StatusOK).JSON(models.NewUserResponse(one))
+	return c.Status(fiber.StatusOK).JSON(one)
 }
 
 // UpdateMe replaces the authenticated user's editable fields; omitted fields are cleared.
@@ -89,7 +89,67 @@ func (h *Handler) UpdateMe(c fiber.Ctx) error {
 		return respondError(c, err)
 	}
 
-	return c.Status(fiber.StatusOK).JSON(models.NewUserResponse(updatedOne))
+	return c.Status(fiber.StatusOK).JSON(updatedOne)
+}
+
+// RequestGuardian names the guardian of an account that cannot sign in until one approves it.
+func (h *Handler) RequestGuardian(c fiber.Ctx) error {
+	req := new(models.GuardianRequest)
+	if err := c.Bind().Body(req); err != nil {
+		return respondError(c, apperrors.BadRequest(apperrors.CodeInvalidRequest, err))
+	}
+
+	if err := h.Service.RequestGuardian(req); err != nil {
+		return respondError(c, err)
+	}
+
+	return c.Status(fiber.StatusAccepted).JSON(fiber.Map{"guardian_status": models.GuardianPending})
+}
+
+func (h *Handler) Dependents(c fiber.Ctx) error {
+	userID, _ := c.Locals(middleware.ContextUserID).(string)
+	if userID == "" {
+		return respondError(c, apperrors.Unauthorized(apperrors.CodeInvalidCredentials, nil))
+	}
+
+	dependents, err := h.Service.Dependents(userID)
+	if err != nil {
+		return respondError(c, err)
+	}
+
+	return c.Status(fiber.StatusOK).JSON(fiber.Map{"items": dependents})
+}
+
+func (h *Handler) ApproveDependent(c fiber.Ctx) error {
+	userID, _ := c.Locals(middleware.ContextUserID).(string)
+	if userID == "" {
+		return respondError(c, apperrors.Unauthorized(apperrors.CodeInvalidCredentials, nil))
+	}
+
+	req := new(models.ApproveDependentRequest)
+	if err := c.Bind().Body(req); err != nil {
+		return respondError(c, apperrors.BadRequest(apperrors.CodeInvalidRequest, err))
+	}
+
+	dependent, err := h.Service.ApproveDependent(userID, c.Params("id"), req)
+	if err != nil {
+		return respondError(c, err)
+	}
+
+	return c.Status(fiber.StatusOK).JSON(dependent)
+}
+
+func (h *Handler) RemoveDependent(c fiber.Ctx) error {
+	userID, _ := c.Locals(middleware.ContextUserID).(string)
+	if userID == "" {
+		return respondError(c, apperrors.Unauthorized(apperrors.CodeInvalidCredentials, nil))
+	}
+
+	if err := h.Service.RemoveDependent(userID, c.Params("id")); err != nil {
+		return respondError(c, err)
+	}
+
+	return c.SendStatus(fiber.StatusNoContent)
 }
 
 type errorResponse struct {

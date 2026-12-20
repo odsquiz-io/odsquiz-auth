@@ -14,6 +14,10 @@ type Repository interface {
 	ReadOneByEmail(email string) (*models.User, error)
 	UpdateProfile(one *models.User) (*models.User, error)
 	UpdatePassword(id, hash string) error
+	ReadDependents(guardianID string) ([]models.User, error)
+	SetGuardian(id string, guardianID *string, approvedAt *time.Time) error
+	SetBirthDate(id string, birthDate time.Time) error
+	DeleteUnapproved(now, bornAfter time.Time) (int64, error)
 }
 
 type repository struct {
@@ -83,4 +87,41 @@ func (r *repository) UpdateProfile(one *models.User) (*models.User, error) {
 // UpdatePassword replaces the stored hash without touching updated_at, which tracks profile changes.
 func (r *repository) UpdatePassword(id, hash string) error {
 	return r.DB.Model(&models.User{}).Where("id = ?", id).UpdateColumn("password", hash).Error
+}
+
+// ReadDependents returns the accounts linked to a guardian, pending or approved.
+func (r *repository) ReadDependents(guardianID string) ([]models.User, error) {
+	var dependents []models.User
+	err := r.DB.Where("guardian_id = ?", guardianID).Order("name, id").Find(&dependents).Error
+	return dependents, err
+}
+
+// SetGuardian links an account to a guardian, approved or not, or clears the link with nil values.
+// An approval also clears the approval deadline.
+func (r *repository) SetGuardian(id string, guardianID *string, approvedAt *time.Time) error {
+	columns := map[string]any{"guardian_id": guardianID, "guardian_approved_at": approvedAt}
+	if approvedAt != nil {
+		columns["approval_deadline"] = nil
+	}
+	result := r.DB.Model(&models.User{}).Where("id = ?", id).UpdateColumns(columns)
+	if result.Error != nil {
+		return result.Error
+	}
+	if result.RowsAffected == 0 {
+		return gorm.ErrRecordNotFound
+	}
+	return nil
+}
+
+func (r *repository) SetBirthDate(id string, birthDate time.Time) error {
+	return r.DB.Model(&models.User{}).Where("id = ?", id).UpdateColumn("birth_date", birthDate).Error
+}
+
+// DeleteUnapproved deletes the accounts whose approval deadline passed without any approval, if their
+// owners, born after bornAfter, still need a guardian.
+func (r *repository) DeleteUnapproved(now, bornAfter time.Time) (int64, error) {
+	result := r.DB.
+		Where("approval_deadline < ? AND guardian_approved_at IS NULL AND birth_date > ?", now, bornAfter).
+		Delete(&models.User{})
+	return result.RowsAffected, result.Error
 }

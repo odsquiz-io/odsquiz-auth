@@ -24,11 +24,15 @@ func Setup(app *fiber.App) {
 	// unprotected routes (can be used without bearer token)
 	app.Post("/api/auth/signup", handler.CreateOne)
 	app.Post("/api/auth/login", handler.Login)
+	app.Post("/api/auth/guardian", handler.RequestGuardian)
 	app.Post("/signup", handler.CreateOne)
 	app.Post("/login", handler.Login)
 	// protected routes (can be used ONLY with bearer token)
 	app.Get("/api/auth/me", middleware.Protected(), handler.Me)
 	app.Patch("/api/auth/me", middleware.Protected(), handler.UpdateMe)
+	app.Get("/api/auth/dependents", middleware.Protected(), handler.Dependents)
+	app.Post("/api/auth/dependents/:id/approve", middleware.Protected(), handler.ApproveDependent)
+	app.Delete("/api/auth/dependents/:id", middleware.Protected(), handler.RemoveDependent)
 
 	app.Use(func(c fiber.Ctx) error { return c.SendStatus(fiber.StatusNotFound) })
 }

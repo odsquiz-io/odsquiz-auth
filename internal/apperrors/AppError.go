@@ -36,6 +36,10 @@ const (
 	CodeGuardianUnderage   Code = "guardian_underage"
 	CodeConsentRequired    Code = "consent_required"
 	CodeDependentNotFound  Code = "dependent_not_found"
+	CodeAlreadySuspended   Code = "already_suspended"
+	CodeNotSuspended       Code = "not_suspended"
+	CodeTargetIsAdmin      Code = "target_is_admin"
+	CodeTargetSuspended    Code = "target_suspended"
 	CodeInternal           Code = "internal_error"
 )
 

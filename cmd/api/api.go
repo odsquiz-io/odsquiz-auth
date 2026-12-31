@@ -31,6 +31,8 @@ func main() {
 		AppName: "ODS Quiz Auth Microservice",
 	})
 
+	routes.SetupInternal(app, cfg.ServiceToken)
+
 	app.Use(middleware.RequireOrigin(cfg.OriginToken))
 
 	routes.Setup(app)

@@ -33,6 +33,7 @@ DB_USER=your_local_user
 DB_PASSWORD=your_local_password
 DB_NAME=odsquiz
 DB_SSLMODE=disable
+SERVICE_TOKEN=local-service-token
 ```
 
 Run the API:
@@ -97,6 +98,29 @@ IBGE localities API. User responses include `role` (`user` or `admin`). A suspen
 routes. Roles and suspensions are read from the database on each request; the
 JWT does not carry them.
 
+## Internal routes
+
+The service is the only one with access to the accounts: its database role
+owns the `auth` schema and no other role reaches it. The other APIs ask for
+what they need on `/internal/*`, with the shared `SERVICE_TOKEN` in the
+`X-Service-Token` header; without the token configured, every call gets `403`.
+The Cloudflare Worker never forwards these paths, and searches travel in the
+body so names and e-mails stay out of the request logs.
+
+- `GET /internal/users/:id`: id, name, e-mail, role and suspension.
+- `GET /internal/users/:id/place`: only the UF, the city and whether the
+  account is suspended. It is all the quiz receives.
+- `GET /internal/users/:id/dependents/:dependentId`: whether `id` is the
+  approved guardian of an account still under 16.
+- `POST /internal/users/find` `{"email"}`, `/lookup` `{"ids"}`,
+  `/match-emails` `{"email"}` (part of it) and `/list` (the admin's filters).
+- `POST /internal/users/:id/suspend` `{"reason","suspended_at"}`,
+  `POST /internal/users/:id/reactivate` and `PUT /internal/users/:id/role`
+  `{"role"}`: moderation. An administrator cannot be suspended, nor a suspended
+  account promoted. The audit log and the reason's rules are the admin's.
+- `POST /internal/metrics/overview`, `/timeseries` and `/places`: account
+  numbers for the admin dashboard.
+
 ## Accounts under 16
 
 Signup asks for `birth_date` (`YYYY-MM-DD`, not in the future and at most 120
@@ -139,8 +163,8 @@ the LGPD does not allow keeping a child's data without the guardian's consent
 first approval clears it, so an account whose link is undone later is kept.
 The deletion runs before signup, sign-in, naming a guardian and the guardian's
 list and approval, so no scheduler is needed. It removes only the `users` row:
-an invitation sent to the account stays in `initiative_members` without a
-matching user and no longer appears in the lists, which join `users`.
+an invitation sent to the account stays with the initiatives service and no
+longer appears in its lists, which leave out accounts that no longer exist.
 
 User responses carry `birth_date`, `guardian_status` (`not_required`,
 `pending`, `approved` or `missing`) and, for an approved account under 16,

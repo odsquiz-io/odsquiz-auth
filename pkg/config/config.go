@@ -19,7 +19,8 @@ type Config struct {
 	DBName     string // Database name
 	DBSSLMode  string // Database SSL mode
 
-	OriginToken string // Secret the Cloudflare Worker sends on API requests; the check is off when empty
+	OriginToken  string // Secret the Cloudflare Worker sends on API requests; the check is off when empty
+	ServiceToken string // Secret the other services send on internal requests; internal routes are closed when empty
 }
 
 // Load reads configuration from environment variables and validates required fields.
@@ -40,7 +41,8 @@ func Load() (*Config, error) {
 		DBName:     os.Getenv("DB_NAME"),
 		DBSSLMode:  os.Getenv("DB_SSLMODE"),
 
-		OriginToken: os.Getenv("ORIGIN_TOKEN"),
+		OriginToken:  os.Getenv("ORIGIN_TOKEN"),
+		ServiceToken: os.Getenv("SERVICE_TOKEN"),
 	}
 	if cfg.DBSSLMode == "" {
 		cfg.DBSSLMode = os.Getenv("DBSSLMode")
